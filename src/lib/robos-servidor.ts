@@ -74,7 +74,7 @@ export async function escalarOpas(agoraMs = Date.now()): Promise<string> {
     // Opa "só escritório" NÃO penaliza os mecânicos (portal: sql/opa-publico.sql).
     const { data: todos } = await sb.from('portal_opas').select('*').eq('status', 'aberto')
     const opas = ((todos || []) as { id: string; titulo: string; descricao: string | null; created_at: string; publico?: string | null }[])
-      .filter(o => o.publico !== 'escritorio')
+      .filter(o => o.publico !== 'escritorio' && !(o as { privado?: boolean | null }).privado)
     if (!opas.length) return ''
     const nomes = await tecnicosAtivos()
     if (!nomes.length) return ''

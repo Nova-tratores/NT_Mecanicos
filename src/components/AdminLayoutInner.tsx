@@ -111,12 +111,16 @@ export default function AdminLayoutInner({ children }: { children: React.ReactNo
     if (!admin?.id) return
     if (!navigator.onLine) return
     try {
-      const { data: opas } = await withTimeout(supabase
+      // select('*') + filtro: Opa de departamento é PRIVADO (portal: sql/opa-lider-tarefa.sql)
+      const { data: todosOpas } = await withTimeout(supabase
         .from('portal_opas')
-        .select('id, titulo, descricao, criado_por_nome, created_at')
+        .select('*')
         .eq('status', 'aberto')
         .order('created_at', { ascending: true }))
-      if (!opas || opas.length === 0) { setOpasPendentes([]); return }
+      const opas = ((todosOpas || []) as { id: string; titulo: string; descricao: string | null; criado_por_nome: string | null; created_at: string; privado?: boolean | null }[])
+        .filter(o => !o.privado)
+        .map(({ id, titulo, descricao, criado_por_nome, created_at }) => ({ id, titulo, descricao, criado_por_nome, created_at }))
+      if (opas.length === 0) { setOpasPendentes([]); return }
 
       const ids = opas.map(o => o.id)
       const { data: views } = await withTimeout(supabase

@@ -66,7 +66,7 @@ export default function OpaTecnicoPage() {
       .limit(200)
     if (!lista) { setLoading(false); return }
     // Opa "só escritório" não é para o mecânico (portal: sql/opa-publico.sql)
-    const doMecanico = (lista as (Opa & { publico?: string | null })[]).filter(o => o.publico !== 'escritorio')
+    const doMecanico = (lista as (Opa & { publico?: string | null })[]).filter(o => o.publico !== 'escritorio' && !(o as { privado?: boolean | null }).privado)
     const ids = doMecanico.map((o: Opa) => o.id)
     let anexos: OpaAnexo[] = []
     if (ids.length) {

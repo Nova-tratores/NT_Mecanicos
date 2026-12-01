@@ -150,7 +150,7 @@ export default function TecnicoLayoutInner({ children }: { children: React.React
         .order('created_at', { ascending: true }))
       // Opa "só escritório" não é para o mecânico (portal: sql/opa-publico.sql)
       const opas = ((todos || []) as { id: string; titulo: string; descricao: string | null; created_at: string; publico?: string | null }[])
-        .filter(o => o.publico !== 'escritorio')
+        .filter(o => o.publico !== 'escritorio' && !(o as { privado?: boolean | null }).privado)
         .map(({ id, titulo, descricao, created_at }) => ({ id, titulo, descricao, created_at }))
       if (opas.length === 0) { setOpasPendentes([]); return }
 
