@@ -13,6 +13,8 @@ export const FASES_ANTES_DO_RELATORIO = new Set([
   'Execução aguardando peças (em transporte)', 'Aguardando outros', 'Aguardando ordem Técnico', 'Preenchido Paliativo',
   // fases do POS que faltavam (OS-0853 estava em Orçamento Aprovado — José, 05/11/2026)
   'Orçamento Aprovado', 'Execução (Realizando Diagnóstico)',
+  // OS-0941 estava em Agendado: o paliativo subiu mas a fase não mudou e sumiu das telas (José, 01/12/2026)
+  'Aguardando Agendamento', 'Agendado',
 ].map(normFase))
 
 export const antesDoRelatorio = (status: unknown) => FASES_ANTES_DO_RELATORIO.has(normFase(String(status ?? '')))
