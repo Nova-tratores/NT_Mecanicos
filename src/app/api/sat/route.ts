@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { supabase } from '@/lib/supabase'
+import { supabaseServidor as supabase } from '@/lib/apiAuth' // segurança 01/12/2026: chave de servidor
 import { exigirUsuario, limparBusca, nomeDoUsuario } from '@/lib/apiAuth'
 
 // SAT Digital (José, 23/10/2026): exige login; quem cria vem do token; cancelar só quem criou (ou admin);

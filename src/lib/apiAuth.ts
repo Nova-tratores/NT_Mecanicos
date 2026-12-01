@@ -36,6 +36,16 @@ export function supabaseAdmin(): SupabaseClient {
   return _sb
 }
 
+/** O mesmo cliente de servidor, criado só no primeiro uso (o build não precisa da chave). Para rotas /api que já
+ *  conferiram o login (segurança 01/12/2026: a chave pública foi fechada nas tabelas internas do banco). */
+export const supabaseServidor = new Proxy({} as SupabaseClient, {
+  get(_alvo, prop) {
+    const sb = supabaseAdmin() as unknown as Record<string | symbol, unknown>
+    const v = sb[prop]
+    return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(sb) : v
+  },
+})
+
 const nao = (msg: string, status = 401) => NextResponse.json({ error: msg }, { status })
 
 /** confere o login; devolve o usuário ou a resposta 401/500 pronta */

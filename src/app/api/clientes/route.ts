@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { exigirAdmin } from '@/lib/apiAuth'
-import { supabase } from '@/lib/supabase'
+import { supabaseServidor as supabase } from '@/lib/apiAuth' // segurança 01/12/2026: chave de servidor
 
 async function fetchAll<T>(table: string, select: string, filters?: (q: any) => any): Promise<T[]> {
   const all: T[] = []

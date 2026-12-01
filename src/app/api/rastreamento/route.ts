@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { exigirAdmin } from '@/lib/apiAuth'
-import { supabase } from '@/lib/supabase'
+import { supabaseServidor as supabase } from '@/lib/apiAuth' // segurança 01/12/2026: chave de servidor
 
 const API_URL = process.env.ROTAEXATA_API_URL || 'https://api.rotaexata.com.br'
 const EMAIL = process.env.ROTAEXATA_EMAIL || ''

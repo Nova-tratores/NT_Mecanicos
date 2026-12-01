@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { exigirAdmin } from '@/lib/apiAuth'
-import { supabase } from '@/lib/supabase'
+import { supabaseServidor as supabase } from '@/lib/apiAuth' // segurança 01/12/2026: chave de servidor
 import { normName, cleanName, namesMatch, splitTecnicos, nomesBatem } from '@/lib/tecnico-utils'
 
 export async function GET(req: NextRequest) {

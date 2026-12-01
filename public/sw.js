@@ -475,7 +475,11 @@ async function backgroundPrefetch() {
   if (!config || !config.supabaseUrl || !config.tecnicoNome) return;
 
   const { supabaseUrl, supabaseKey, tecnicoNome, tecnicoNomeReal } = config;
-  const headers = { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` };
+  // Segurança (01/12/2026): o banco não aceita mais leitura só com a chave pública. Vai o login do técnico
+  // (o mesmo token que o envio de relatório usa). Sem login guardado, ou vencido, a busca não roda e fica o offline de antes.
+  const token = await idbGet('sw-token');
+  if (!token) return;
+  const headers = { apikey: supabaseKey, Authorization: `Bearer ${token}` };
   const base = `${supabaseUrl}/rest/v1`;
   const nomes = [tecnicoNome, tecnicoNomeReal].filter(Boolean);
 
