@@ -117,8 +117,9 @@ export default function AdminLayoutInner({ children }: { children: React.ReactNo
         .select('*')
         .eq('status', 'aberto')
         .order('created_at', { ascending: true }))
-      const opas = ((todosOpas || []) as { id: string; titulo: string; descricao: string | null; criado_por_nome: string | null; created_at: string; privado?: boolean | null }[])
-        .filter(o => !o.privado)
+      // ... a não ser que o líder tenha compartilhado com esta pessoa (portal: sql/opa-compartilhar.sql)
+      const opas = ((todosOpas || []) as { id: string; titulo: string; descricao: string | null; criado_por_nome: string | null; created_at: string; privado?: boolean | null; compartilhado_com?: string[] | null }[])
+        .filter(o => !o.privado || !!o.compartilhado_com?.includes(admin.id))
         .map(({ id, titulo, descricao, criado_por_nome, created_at }) => ({ id, titulo, descricao, criado_por_nome, created_at }))
       if (opas.length === 0) { setOpasPendentes([]); return }
 

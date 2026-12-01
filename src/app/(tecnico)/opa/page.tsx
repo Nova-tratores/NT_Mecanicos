@@ -21,6 +21,7 @@ interface Opa {
   resolvido_at: string | null
   created_at: string
   anexos?: OpaAnexo[]
+  setor?: string | null   // Opa de departamento: só o líder resolve, no portal (com foto)
 }
 
 function fmtData(iso: string) {
@@ -66,7 +67,7 @@ export default function OpaTecnicoPage() {
       .limit(200)
     if (!lista) { setLoading(false); return }
     // Opa "só escritório" não é para o mecânico (portal: sql/opa-publico.sql)
-    const doMecanico = (lista as (Opa & { publico?: string | null })[]).filter(o => o.publico !== 'escritorio' && !(o as { privado?: boolean | null }).privado)
+    const doMecanico = (lista as (Opa & { publico?: string | null })[]).filter(o => o.publico !== 'escritorio' && (!(o as { privado?: boolean | null }).privado || !!(o as { compartilhado_com?: string[] | null }).compartilhado_com?.includes(user?.id || '')))
     const ids = doMecanico.map((o: Opa) => o.id)
     let anexos: OpaAnexo[] = []
     if (ids.length) {
@@ -75,7 +76,7 @@ export default function OpaTecnicoPage() {
     }
     setOpas((doMecanico as Opa[]).map(o => ({ ...o, anexos: anexos.filter(a => a.opa_id === o.id) })))
     setLoading(false)
-  }, [])
+  }, [user?.id])   // o compartilhado depende de quem está logado
 
   useEffect(() => { carregar() }, [carregar])
 
@@ -315,7 +316,7 @@ export default function OpaTecnicoPage() {
                     </div>
                   )}
 
-                  {!resolvido && (
+                  {!resolvido && !opa.setor && (
                     <button disabled={resolvendo === opa.id} onClick={() => resolver(opa)} style={{
                       width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
                       height: 46, borderRadius: 12, border: `1px solid ${colors.successBorder}`, background: colors.successBg, color: colors.success,
