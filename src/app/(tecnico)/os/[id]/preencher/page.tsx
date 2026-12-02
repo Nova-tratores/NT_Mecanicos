@@ -964,12 +964,13 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
     if (!tipoServico.trim()) p.push({ msg: 'Selecione o tipo de serviço.', alvo: 'campo-garantia' })
     // A pergunta "É GARANTIA?" é obrigatória (tipo Garantia no dropdown conta como SIM)
     else if (!tipoServico.includes('Garantia') && ehGarantia !== 'nao') p.push({ msg: 'Responda: este serviço é garantia? (sim ou não)', alvo: 'campo-garantia' })
-    if (!tipoServico.includes('Garantia')) {
-      const anexadas = [fotoHorimetro, fotoChassis, ...fotosExtras.map((f) => f.v)].filter(tem)
-      const minFotos = tipoServico.includes('Implemento') ? 1 : 2
-      if (anexadas.length < minFotos) {
-        p.push({ msg: minFotos === 1 ? 'Anexe a foto do chassis do implemento.' : 'Anexe pelo menos 2 fotos do serviço.', alvo: 'secao-fotos' })
-      }
+    // Foto do chassis SEMPRE; do horímetro em tudo que não é implemento (trator e autopropelido),
+    // inclusive garantia. Antes contava "2 fotos quaisquer" e passava sem elas (José, 02/12/2026).
+    if (!tem(fotoChassis)) {
+      p.push({ msg: tipoServico.includes('Implemento') ? 'Anexe a foto do chassis do implemento (quadro amarelo).' : 'Anexe a foto do chassis (quadro amarelo).', alvo: 'secao-fotos' })
+    }
+    if (!tipoServico.includes('Implemento') && !tem(fotoHorimetro)) {
+      p.push({ msg: 'Anexe a foto do horímetro (quadro amarelo).', alvo: 'secao-fotos' })
     }
     if (!marca.trim()) p.push({ msg: 'Preencha a marca.', alvo: 'campo-marca' })
     if (!modelo.trim()) p.push({ msg: 'Preencha o modelo.', alvo: 'campo-modelo' })
@@ -1568,8 +1569,8 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
   // Passos numerados do relatório (só visual: mostra o que já está completo, não muda a validação)
   const ehGarantiaTipo = tipoServico.includes('Garantia')
   const fotosOk = (() => {
-    const anex = [fotoHorimetro, fotoChassis, ...fotosExtras.map((f) => f.v)].filter(f => f && !f.startsWith('blob:'))
-    return anex.length >= (tipoServico.includes('Implemento') ? 1 : 2)
+    const ok = (f: string) => !!f && !f.startsWith('blob:')
+    return ok(fotoChassis) && (tipoServico.includes('Implemento') || ok(fotoHorimetro))
   })()
   const passos: { k: string; t: string; ok: boolean; alvo: string }[] = [
     { k: 'tipo', t: 'Tipo', ok: !!tipoRelatorio, alvo: 'passo-tipo' },
@@ -2163,8 +2164,7 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
           {tipoServico.includes('Implemento') ? (
             <>Anexe a foto do <span style={{ color: colors.text, fontWeight: 500 }}>chassis</span> do implemento (obrigatória) — use o quadro amarelo.</>
           ) : (
-            <>Anexe pelo menos <span style={{ color: colors.text, fontWeight: 500 }}>2 fotos</span> do serviço.
-              O <span style={{ color: colors.text, fontWeight: 500 }}>horímetro</span> e o <span style={{ color: colors.text, fontWeight: 500 }}>chassis</span> têm quadro próprio (amarelo) — a garantia e a fábrica dependem deles.</>
+            <>Anexe a foto do <span style={{ color: colors.text, fontWeight: 500 }}>horímetro</span> e do <span style={{ color: colors.text, fontWeight: 500 }}>chassis</span> (obrigatórias) — use os quadros amarelos. A garantia e a fábrica dependem delas.</>
           )}
         </p>
         {(() => {
