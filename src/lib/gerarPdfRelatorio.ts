@@ -1,4 +1,5 @@
 import jsPDF from 'jspdf'
+import { minutosDoDia, minutosTrabalhados, horasTexto, type PausaDia } from './diasRelatorio'
 
 interface PecaInfo {
   descricao: string
@@ -43,7 +44,7 @@ interface DadosRelatorio {
   tipoRev: string
 
   // Dias
-  dias: { data: string; horaInicio: string; horaFim: string; kmTotal: string }[]
+  dias: ({ data: string; horaInicio: string; horaFim: string; kmTotal: string; virouNoite?: boolean } & PausaDia)[]
   totalHora: string
   totalKm: string
 
@@ -368,8 +369,9 @@ export async function gerarPdfRelatorio(dados: DadosRelatorio) {
   doc.rect(marginL, y, contentW, 6, 'F')
   doc.setFontSize(8)
   doc.setTextColor(COR_TITULO)
-  const cols = [0, 35, 65, 95, 130]
-  const headers = ['Data', 'Hora Início', 'Hora Fim', 'Total KM']
+  // início · saiu para almoçar · voltou · fim · horas trabalhadas (já sem o almoço) — José, 08/12/2026
+  const cols = [0, 26, 52, 82, 106, 132, 162]
+  const headers = ['Data', 'Início', 'Saída almoço', 'Volta', 'Fim', 'Trabalhado', 'Total KM']
   headers.forEach((h, i) => doc.text(h, marginL + cols[i] + 2, y + 4))
   y += 7
 
@@ -377,10 +379,16 @@ export async function gerarPdfRelatorio(dados: DadosRelatorio) {
   doc.setFontSize(9)
   for (const dia of dados.dias) {
     checkNewPage(8)
+    const semAlmoco = dia.semPausa ? 'não parou' : '-'
+    const virouSemConfirmar = minutosDoDia(dia.horaInicio, dia.horaFim).virou && !dia.virouNoite
+    const trabalhado = dia.horaInicio && dia.horaFim && !virouSemConfirmar ? horasTexto(minutosTrabalhados(dia.horaInicio, dia.horaFim, dia)) : ''
     doc.text(formatarDataBR(dia.data), marginL + cols[0] + 2, y + 4)
     doc.text(dia.horaInicio || '-', marginL + cols[1] + 2, y + 4)
-    doc.text(dia.horaFim || '-', marginL + cols[2] + 2, y + 4)
-    doc.text(dia.kmTotal || '-', marginL + cols[3] + 2, y + 4)
+    doc.text(dia.pausaInicio || semAlmoco, marginL + cols[2] + 2, y + 4)
+    doc.text(dia.pausaFim || (dia.semPausa ? '' : '-'), marginL + cols[3] + 2, y + 4)
+    doc.text(dia.horaFim || '-', marginL + cols[4] + 2, y + 4)
+    doc.text(trabalhado || '-', marginL + cols[5] + 2, y + 4)
+    doc.text(dia.kmTotal || '-', marginL + cols[6] + 2, y + 4)
     doc.setDrawColor('#E5E7EB')
     doc.setLineWidth(0.2)
     doc.line(marginL, y + 6, pageW - marginR, y + 6)

@@ -11,17 +11,19 @@ import type { OrdemServico } from '@/lib/types'
 import { getCachedOS, getCachedOSTec, getCachedCliente } from '@/lib/prefetch'
 import { offlineSet, addPendingPdf } from '@/lib/offlineCache'
 import { sincronizarTudo } from '@/lib/syncManager'
-import { diasDoRegistro, buscarRelatorioDaOS, minutosDoDia, horasTexto, atualizarCacheRelatorio } from '@/lib/diasRelatorio'
+import { diasDoRegistro, buscarRelatorioDaOS, minutosDoDia, horasTexto, atualizarCacheRelatorio, minutosTrabalhados, pausaDoDia, camposPausa, type PausaDia } from '@/lib/diasRelatorio'
+import PausaDoDia from '@/components/relatorio/PausaDoDia'
 import {
-  ArrowLeft, ClipboardEdit, CheckCircle, MapPin, User, Wrench,
+  ArrowLeft, ClipboardEdit, MapPin, User, Wrench,
   Briefcase, Clock, Navigation, FileText, Hash, Plus, AlertTriangle, Save,
 } from 'lucide-react'
 import { ResservicoAviso } from '@/components/ResservicoAviso'
 import { infoResservico } from '@/lib/resservico'
 import { colors } from '@/lib/ui'
+import VersoesRelatorio from '@/components/relatorio/VersoesRelatorio'
 import Link from 'next/link'
 
-interface DiaVisita {
+interface DiaVisita extends PausaDia {
   data: string
   horaChegada: string
   horaSaida: string
@@ -122,7 +124,7 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
   const [os, setOs] = useState<OrdemServico | null>(null)
   const [jaPreenchida, setJaPreenchida] = useState(false)
   const [statusPreench, setStatusPreench] = useState('')
-  const [dataEnvio, setDataEnvio] = useState('')
+  const [, setDataEnvio] = useState('')
   const [existingId, setExistingId] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [cidade, setCidade] = useState('')
@@ -168,7 +170,7 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
       // Dias já registrados (até 10, como no preencher — DiasExecucao; senão as colunas antigas)
       const diasLoaded: DiaVisita[] = diasDoRegistro(preench).map((d) => ({
         data: d.data, horaChegada: d.horaInicio, horaSaida: d.horaFim, kmTotal: d.kmTotal,
-        virouNoite: !!d.virouNoite,
+        virouNoite: !!d.virouNoite, ...camposPausa(d),
       }))
       if (diasLoaded.length > 0) {
         setDias(diasLoaded)
@@ -284,7 +286,7 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
   // saída antes da chegada só conta (+24h) com a confirmação de que passou da meia-noite
   const calcTotalHoras = () => horasTexto(dias.reduce((s, d) => {
     const r = minutosDoDia(d.horaChegada, d.horaSaida)
-    return s + (r.virou && !d.virouNoite ? 0 : r.min)
+    return s + (r.virou && !d.virouNoite ? 0 : minutosTrabalhados(d.horaChegada, d.horaSaida, d))
   }, 0))
 
   const calcTotalKm = () => {
@@ -308,6 +310,13 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
     const diaVirou = dias.findIndex(d => minutosDoDia(d.horaChegada, d.horaSaida).virou && !d.virouNoite)
     if (diaVirou >= 0) {
       alert(`Dia ${diaVirou + 1}: a hora de saída está antes da chegada. Corrija ou confirme que passou da meia-noite.`)
+      return
+    }
+
+    // Pausa do almoço: opcional aqui (o relatório cobra), mas se preencheu tem que estar dentro do dia
+    const diaPausa = dias.findIndex(d => pausaDoDia(d.horaChegada, d.horaSaida, d).erro)
+    if (diaPausa >= 0) {
+      alert(`Dia ${diaPausa + 1}: ${pausaDoDia(dias[diaPausa].horaChegada, dias[diaPausa].horaSaida, dias[diaPausa]).erro}`)
       return
     }
 
@@ -353,7 +362,7 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
       TotalHora: calcTotalHoras(),
       TotalKm: calcTotalKm(),
       // todos os dias (até 10) no formato do preencher
-      DiasExecucao: dias.map((d) => ({ data: d.data, horaInicio: d.horaChegada, horaFim: d.horaSaida, kmTotal: d.kmTotal, ...(d.virouNoite ? { virouNoite: true } : {}) })),
+      DiasExecucao: dias.map((d) => ({ data: d.data, horaInicio: d.horaChegada, horaFim: d.horaSaida, kmTotal: d.kmTotal, ...(d.virouNoite ? { virouNoite: true } : {}), ...camposPausa(d) })),
       Data: hoje(),
       JustificativaAtraso: precisaJustificar ? justificativa.trim() : null,
     }
@@ -417,13 +426,6 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
   )
 
   const jaEnviada = jaPreenchida && statusPreench === 'enviado'
-  const dentroPrazo48h = (() => {
-    if (!dataEnvio) return false
-    const envio = new Date(dataEnvio + 'T00:00:00')
-    const agora = new Date()
-    const diffMs = agora.getTime() - envio.getTime()
-    return diffMs < 48 * 60 * 60 * 1000
-  })()
   const formatarData = (d: string) => {
     if (!d) return ''
     const [y, m, day] = d.split('-')
@@ -739,6 +741,9 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
                       </label>
                     </div>
                   )}
+                  <PausaDoDia inicio={dia.horaChegada} fim={dia.horaSaida} valor={dia} className="osd-campo"
+                    inputStyle={inputStyle} labelStyle={rotuloCampo}
+                    onChange={(pz) => { setDias(prev => prev.map((d, k) => (k === i ? { ...d, pausaInicio: pz.pausaInicio, pausaFim: pz.pausaFim, semPausa: pz.semPausa } : d))); setHorariosRegistrados(false) }} />
                   <div>
                     <label style={rotuloCampo}>Total KM</label>
                     <input type="text" inputMode="decimal" value={dia.kmTotal} className="osd-campo"
@@ -821,32 +826,9 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
 
       {/* Preencher / editar (bloqueado para o técnico secundário) */}
       {!isSecundario && (jaEnviada ? (
-        dentroPrazo48h ? (
-          <Link href={`/os/${os.Id_Ordem}/preencher`} className="hb" style={{
-            display: 'flex', alignItems: 'center', gap: 14,
-            background: colors.surface, color: colors.text, borderRadius: 16, padding: '16px',
-            textDecoration: 'none', border: `1px solid ${colors.warningBorder}`,
-            boxShadow: '0 10px 24px -20px rgba(15,23,42,.5)',
-          }}>
-            <IconeQuad icon={ClipboardEdit} cor={colors.osPecas} cheio tam={46} />
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 17, fontWeight: 500 }}>Editar OS enviada</div>
-              <div style={{ fontSize: 13.5, color: colors.textMuted, marginTop: 2 }}>Você tem até 48h após o envio para corrigir</div>
-            </div>
-          </Link>
-        ) : (
-          <div style={{
-            background: colors.successBg, borderRadius: 16, padding: 16,
-            display: 'flex', alignItems: 'center', gap: 14,
-            border: `1px solid ${colors.successBorder}`,
-          }}>
-            <IconeQuad icon={CheckCircle} cor={colors.osFeita} cheio tam={46} />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 16, fontWeight: 500, color: '#166534' }}>OS enviada</div>
-              <div style={{ fontSize: 13.5, color: colors.textMuted, marginTop: 2 }}>Prazo de 48h para edição expirado.</div>
-            </div>
-          </div>
-        )
+        // versões do relatório + "Mandar versão nova" (José, 08/12/2026 — antes: editar em até 48 h, sobrescrevendo)
+        <VersoesRelatorio osId={os.Id_Ordem} statusOS={String(os.Status || '')}
+          pdfAtual={(os as OrdemServico & { ID_Relatorio_Final?: string | null }).ID_Relatorio_Final || null} />
       ) : !horariosRegistrados ? (
         <div style={{
           background: colors.surface, borderRadius: 16, padding: 16,

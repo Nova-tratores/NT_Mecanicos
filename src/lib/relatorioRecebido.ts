@@ -10,7 +10,7 @@ type Rec = Record<string, unknown>
 const T = 'Ordem_Servico_Tecnicos'
 
 // colunas que o app manda no relatório final (preencher/page.tsx) — nada além disso entra na tabela
-const COLUNAS = new Set([
+export const COLUNAS = new Set([
   'Ordem_Servico', 'TecResp1', 'TemTec', 'TecResp2', 'Motivo', 'ServicoRealizado', 'TipoServico', 'TipoRev', 'Projeto',
   'Chassis', 'Marca', 'Modelo', 'Garantia', 'Horimetro', 'NumPlaca', 'TratorLocal1', 'TratorLocal2', 'NomResp', 'Fazenda',
   'Cidade', 'TotalHora', 'TotalKm', 'DataInicio', 'DataFinal', 'InicioHora', 'FinalHora', 'InicioKm', 'FinalKm',
@@ -23,7 +23,7 @@ const COLUNAS = new Set([
 ])
 
 /** a OS é deste técnico? (Os_Tecnico ou Os_Tecnico2, com "A / B", "A e B"…) */
-function tecnicoDaOS(os: Rec, nomes: string[]): boolean {
+export function tecnicoDaOS(os: Rec, nomes: string[]): boolean {
   const campos = [os.Os_Tecnico, os.Os_Tecnico2].map((c) => String(c ?? '').trim()).filter(Boolean)
   const partes = campos.flatMap((c) => [c, ...c.split(/\s*(?:\/\/|\/|&|,|;|\s+e\s+)\s*/i)])
   return nomes.some((n) => partes.some((p) => sem(p) === sem(n) || mesmoNome(p, n)))
@@ -43,7 +43,7 @@ async function subirBase64(valor: string, os: string, campo: string): Promise<st
   return sb.storage.from('requisicoes').getPublicUrl(caminho).data.publicUrl
 }
 
-async function resolverFotos(p: Rec, os: string): Promise<Rec> {
+export async function resolverFotos(p: Rec, os: string): Promise<Rec> {
   const out: Rec = { ...p }
   for (const [k, v] of Object.entries(out)) {
     if (typeof v === 'string' && v.startsWith('data:')) out[k] = await subirBase64(v, os, k)

@@ -7,7 +7,16 @@ import { supabase } from './supabase'
 import { offlineGet, offlineSet } from './offlineCache'
 import { cacheGet, cacheSet } from './cache'
 
-export interface DiaRelatorio { data: string; horaInicio: string; horaFim: string; kmTotal: string; virouNoite?: boolean }
+/** Pausa do dia (José, 08/12/2026): saiu para almoçar e voltou. `semPausa` = o técnico disse que não parou.
+ *  Fica dentro de DiasExecucao (json): não precisa de coluna nova. Relatório antigo não tem nada disso. */
+export interface PausaDia { pausaInicio?: string; pausaFim?: string; semPausa?: boolean }
+export interface DiaRelatorio extends PausaDia { data: string; horaInicio: string; horaFim: string; kmTotal: string; virouNoite?: boolean }
+
+/** só os campos de pausa que existem (para gravar no json sem levar campo vazio) */
+export function camposPausa(d: PausaDia): PausaDia {
+  if (d.semPausa) return { semPausa: true }
+  return { ...(d.pausaInicio ? { pausaInicio: d.pausaInicio } : {}), ...(d.pausaFim ? { pausaFim: d.pausaFim } : {}) }
+}
 
 export function diasDoRegistro(r: Record<string, unknown> | null | undefined): DiaRelatorio[] {
   if (!r) return []
@@ -18,6 +27,7 @@ export function diasDoRegistro(r: Record<string, unknown> | null | undefined): D
     return (json as Record<string, unknown>[]).map((d) => ({
       data: String(d.data || ''), horaInicio: String(d.horaInicio || ''), horaFim: String(d.horaFim || ''), kmTotal: String(d.kmTotal ?? ''),
       ...(d.virouNoite ? { virouNoite: true } : {}),
+      ...camposPausa({ pausaInicio: String(d.pausaInicio || ''), pausaFim: String(d.pausaFim || ''), semPausa: d.semPausa === true }),
     }))
   }
   const dias: DiaRelatorio[] = []
@@ -68,6 +78,35 @@ export function minutosDoDia(inicio?: string, fim?: string): { min: number; viro
   const virou = diff < 0
   if (virou) diff += 24 * 60
   return { min: diff, virou }
+}
+
+/**
+ * Pausa do dia (almoço). `respondida` = escolheu "não parei" ou preencheu saída E volta.
+ * A pausa tem que ficar DENTRO do dia: depois do início, volta depois da saída, e antes do fim
+ * (conta a partir do início, então funciona também no dia que passa da meia-noite).
+ */
+export function pausaDoDia(inicio: string | undefined, fim: string | undefined, p: PausaDia): { min: number; respondida: boolean; erro: string | null } {
+  if (p.semPausa) return { min: 0, respondida: true, erro: null }
+  if (!p.pausaInicio || !p.pausaFim) return { min: 0, respondida: false, erro: p.pausaInicio || p.pausaFim ? 'Preencha a saída e a volta do almoço.' : null }
+  if (!inicio || !fim) return { min: 0, respondida: true, erro: null } // sem o horário do dia ainda: valida depois
+  const total = minutosDoDia(inicio, fim).min
+  const saiu = minutosDoDia(inicio, p.pausaInicio).min
+  const voltou = minutosDoDia(inicio, p.pausaFim).min
+  if (!(saiu > 0 && voltou > saiu && voltou < total)) {
+    return { min: 0, respondida: true, erro: `O almoço (${p.pausaInicio}–${p.pausaFim}) tem que ficar entre o início (${inicio}) e o fim (${fim}), com a volta depois da saída.` }
+  }
+  return { min: voltou - saiu, respondida: true, erro: null }
+}
+
+/** minutos TRABALHADOS no dia: do início ao fim, menos a pausa (pausa com erro não desconta) */
+export function minutosTrabalhados(inicio: string | undefined, fim: string | undefined, p: PausaDia): number {
+  return Math.max(0, minutosDoDia(inicio, fim).min - pausaDoDia(inicio, fim, p).min)
+}
+
+/** "12:00–13:00" / "não parou" / "" (para tela e PDF) */
+export function pausaTexto(p: PausaDia): string {
+  if (p.semPausa) return 'não parou'
+  return p.pausaInicio && p.pausaFim ? `${p.pausaInicio}–${p.pausaFim}` : ''
 }
 
 /** total em minutos de vários dias ({inicio, fim}) */

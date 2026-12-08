@@ -1,16 +1,16 @@
 'use client'
-import { diasDoRegistro, buscarRelatorioDaOS } from '@/lib/diasRelatorio'
+import { diasDoRegistro, buscarRelatorioDaOS, pausaTexto } from '@/lib/diasRelatorio'
 import { downloadFotoRelatorio, cidadeDoCliente, fotosExtrasDoRegistro } from '@/lib/gerarEAnexarRelatorio'
 import { useEffect, useState } from 'react'
 import { use } from 'react'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { supabase } from '@/lib/supabase'
-import { offlineWrite } from '@/lib/offlineWrite'
 import { getCachedOS, getCachedOSTec, getCachedCliente } from '@/lib/prefetch'
 import { gerarPdfRelatorio } from '@/lib/gerarPdfRelatorio'
-import { ArrowLeft, FileDown, Loader2, FileEdit, Send, CheckCircle2, FileText, User, Tractor, Wrench, CalendarClock, Package, Camera, AlertTriangle, PenLine } from 'lucide-react'
+import { ArrowLeft, FileDown, Loader2, CheckCircle2, FileText, User, Tractor, Wrench, CalendarClock, Package, Camera, AlertTriangle, PenLine } from 'lucide-react'
 import { colors } from '@/lib/ui'
 import Link from 'next/link'
+import VersoesRelatorio from '@/components/relatorio/VersoesRelatorio'
 
 interface PecaInfo {
   descricao: string
@@ -33,10 +33,6 @@ export default function OsEnviadaDetalhe({ params }: { params: Promise<{ id: str
   const [osInfo, setOsInfo] = useState<Record<string, unknown> | null>(null)
   const [cidade, setCidade] = useState('')
   const [pecas, setPecas] = useState<PecaInfo[]>([])
-  const [cartaCorrecao, setCartaCorrecao] = useState('')
-  const [cartaSalva, setCartaSalva] = useState('')
-  const [mostrarCarta, setMostrarCarta] = useState(false)
-  const [salvandoCarta, setSalvandoCarta] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -47,10 +43,6 @@ export default function OsEnviadaDetalhe({ params }: { params: Promise<{ id: str
     ) => {
       if (reg) {
         setRegistro(reg)
-        if (reg.CartaCorrecao) {
-          setCartaCorrecao(reg.CartaCorrecao as string)
-          setCartaSalva(reg.CartaCorrecao as string)
-        }
         if (reg.PecasInfo) {
           try { setPecas(JSON.parse(reg.PecasInfo as string)) } catch { /* */ }
         }
@@ -95,23 +87,6 @@ export default function OsEnviadaDetalhe({ params }: { params: Promise<{ id: str
     }
     carregar()
   }, [id, user])
-
-  const salvarCartaCorrecao = async () => {
-    if (!cartaCorrecao.trim()) {
-      alert('Escreva a carta de correção antes de enviar.')
-      return
-    }
-    setSalvandoCarta(true)
-    const res = await offlineWrite({
-      table: 'Ordem_Servico_Tecnicos',
-      action: 'update',
-      data: { CartaCorrecao: cartaCorrecao.trim() },
-      match: { Ordem_Servico: id },
-    })
-    if (!res.ok) { setSalvandoCarta(false); alert('Erro ao enviar a carta: ' + (res.error || 'tente de novo')); return }
-    setCartaSalva(cartaCorrecao.trim())
-    setSalvandoCarta(false)
-  }
 
   const handleGerarPdf = async () => {
     if (!registro) return
@@ -235,7 +210,7 @@ export default function OsEnviadaDetalhe({ params }: { params: Promise<{ id: str
     </div>
   )
 
-  const dias = diasDoRegistro(registro).map((d) => ({ data: d.data, hi: d.horaInicio, hf: d.horaFim, kmTotal: d.kmTotal }))
+  const dias = diasDoRegistro(registro).map((d) => ({ data: d.data, hi: d.horaInicio, hf: d.horaFim, kmTotal: d.kmTotal, almoco: pausaTexto(d) }))
 
   const fotos = [
     { label: 'Horímetro', url: registro.FotoHorimetro as string },
@@ -303,32 +278,13 @@ export default function OsEnviadaDetalhe({ params }: { params: Promise<{ id: str
         </div>
       </div>
 
-      {/* Botões: Editar + Gerar PDF */}
+      {/* Versões do relatório (José, 08/12/2026): substitui o "Editar OS" de 48 h e a carta de correção */}
+      <div style={{ marginBottom: 14 }}>
+        <VersoesRelatorio osId={id} statusOS={String(osInfo?.Status || '')} pdfAtual={(osInfo?.ID_Relatorio_Final as string) || null} />
+      </div>
       {(() => {
-        const dataEnvio = (registro.Data as string) || ''
-        const envio = dataEnvio ? new Date(dataEnvio + 'T00:00:00') : null
-        const dentroPrazo = envio ? (Date.now() - envio.getTime()) < 48 * 60 * 60 * 1000 : false
         return (
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8, marginBottom: 14 }}>
-            {dentroPrazo ? (
-              <Link href={`/os/${id}/preencher`} style={{
-                minHeight: 48, padding: '0 10px', borderRadius: 12,
-                background: colors.surface, color: colors.text, border: `1px solid ${colors.border}`,
-                fontSize: 15.5, fontWeight: 500, textDecoration: 'none',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-              }}>
-                <FileEdit size={19} color={colors.osPecas} /> Editar OS
-              </Link>
-            ) : (
-              <div style={{
-                minHeight: 48, padding: '0 10px', borderRadius: 12,
-                background: colors.surfaceAlt, color: colors.textSubtle, border: `1px solid ${colors.border}`,
-                fontSize: 14.5, fontWeight: 400,
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-              }}>
-                <FileEdit size={18} /> Prazo expirado
-              </div>
-            )}
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, marginBottom: 14 }}>
             <button onClick={handleGerarPdf} disabled={gerandoPdf} style={{
               minHeight: 48, padding: '0 10px', borderRadius: 12,
               background: gerandoPdf ? colors.textGhost : colors.primary, color: '#fff', border: 'none',
@@ -422,8 +378,9 @@ export default function OsEnviadaDetalhe({ params }: { params: Promise<{ id: str
                   }}>Dia {i + 1}</span>
                   <span style={{ fontSize: 14.5, color: colors.text }}>{formatarDataBR(d.data)}</span>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, fontSize: 14 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, fontSize: 14 }}>
                   <div><div style={fieldLabel}>Início</div><div style={{ color: colors.text, fontWeight: 500 }}>{d.hi || '-'}</div></div>
+                  <div><div style={fieldLabel}>Almoço</div><div style={{ color: colors.text, fontWeight: 500 }}>{d.almoco || '-'}</div></div>
                   <div><div style={fieldLabel}>Fim</div><div style={{ color: colors.text, fontWeight: 500 }}>{d.hf || '-'}</div></div>
                   <div><div style={fieldLabel}>KM</div><div style={{ color: colors.text, fontWeight: 500, overflowWrap: 'anywhere' }}>{d.kmTotal || '-'}</div></div>
                 </div>
@@ -539,74 +496,6 @@ export default function OsEnviadaDetalhe({ params }: { params: Promise<{ id: str
           </div>
         </div>
       )}
-
-      {/* Carta de Correção */}
-      <div style={sectionStyle}>
-        {titulo(FileEdit, 'Carta de correção', colors.osPecas, cartaSalva ? (
-          <span style={{
-            fontSize: 12.5, fontWeight: 500, padding: '3px 10px', borderRadius: 999, flexShrink: 0,
-            background: colors.osFeita, color: '#fff',
-          }}>Enviada</span>
-        ) : undefined)}
-
-        {cartaSalva && !mostrarCarta ? (
-          <div>
-            <div style={{
-              background: colors.warningBg, borderRadius: 12, padding: 12,
-              border: `1px solid ${colors.warningBorder}`, fontSize: 14.5, color: colors.text,
-              lineHeight: 1.55, whiteSpace: 'pre-wrap', marginBottom: 10, overflowWrap: 'anywhere',
-            }}>
-              {cartaSalva}
-            </div>
-            <button type="button" onClick={() => setMostrarCarta(true)} style={{
-              fontSize: 15, color: colors.primary, background: 'none', border: 'none',
-              cursor: 'pointer', fontWeight: 500, padding: '6px 0',
-            }}>
-              Editar carta
-            </button>
-          </div>
-        ) : (
-          <div>
-            <p style={{ fontSize: 14, color: colors.textMuted, margin: '0 0 10px', lineHeight: 1.45 }}>
-              Se precisar corrigir alguma informação do relatório, descreva aqui. A carta ficará anexada junto ao relatório no portal.
-            </p>
-            <textarea
-              value={cartaCorrecao}
-              onChange={(e) => setCartaCorrecao(e.target.value)}
-              placeholder="Descreva a correção necessária..."
-              rows={4}
-              className="ose-campo"
-              style={{
-                width: '100%', padding: '12px 14px', borderRadius: 12,
-                border: `1px solid ${colors.border}`, fontSize: 16, outline: 'none', color: colors.text,
-                background: '#fff', boxSizing: 'border-box', resize: 'vertical',
-                lineHeight: 1.5,
-              }}
-            />
-            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              {cartaSalva && (
-                <button type="button" onClick={() => { setMostrarCarta(false); setCartaCorrecao(cartaSalva) }} style={{
-                  flex: 1, minHeight: 46, borderRadius: 12,
-                  background: '#fff', color: colors.text, border: `1px solid ${colors.border}`,
-                  fontSize: 15, fontWeight: 500, cursor: 'pointer',
-                }}>
-                  Cancelar
-                </button>
-              )}
-              <button type="button" onClick={salvarCartaCorrecao} disabled={salvandoCarta || !cartaCorrecao.trim()} style={{
-                flex: 1, minHeight: 46, borderRadius: 12,
-                background: !cartaCorrecao.trim() ? colors.textGhost : colors.primary, color: '#fff', border: 'none',
-                fontSize: 15, fontWeight: 500, cursor: salvandoCarta ? 'wait' : 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                opacity: salvandoCarta ? 0.7 : 1,
-              }}>
-                <Send size={16} />
-                {salvandoCarta ? 'Enviando...' : 'Enviar carta'}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
 
       {/* Botão PDF no final */}
       <button onClick={handleGerarPdf} disabled={gerandoPdf} style={{

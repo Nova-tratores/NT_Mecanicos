@@ -11,7 +11,8 @@ import type { OrdemServico } from '@/lib/types'
 import { getCachedOS, getCachedOSTec, getCachedTecnicos, getCachedVeiculos, getCachedPPV } from '@/lib/prefetch'
 import { offlineSet, offlineGet, addPendingPdf, removePendingPdf, queueSync, getQueue } from '@/lib/offlineCache'
 import { sincronizarTudo } from '@/lib/syncManager'
-import { diasDoRegistro, buscarRelatorioDaOS, minutosDoDia, horasTexto, horasDecimais, atualizarCacheRelatorio } from '@/lib/diasRelatorio'
+import { diasDoRegistro, buscarRelatorioDaOS, minutosDoDia, horasTexto, horasDecimais, atualizarCacheRelatorio, minutosTrabalhados, pausaDoDia, pausaTexto, type PausaDia } from '@/lib/diasRelatorio'
+import PausaDoDia from '@/components/relatorio/PausaDoDia'
 import { downloadFotoRelatorio, cidadeDoCliente } from '@/lib/gerarEAnexarRelatorio'
 import FotoUpload from '@/components/FotoUpload'
 import SignaturePad from '@/components/SignaturePad'
@@ -72,7 +73,7 @@ function parseAlmocosOS(raw: unknown): { data: string; valor: number }[] {
     .sort((a, b) => a.data.localeCompare(b.data))
 }
 
-interface DiaForm {
+interface DiaForm extends PausaDia {
   data: string
   horaInicio: string
   horaFim: string
@@ -178,6 +179,11 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
   const paliativo = tipoRelatorio === 'paliativo'
   /** Status do relatório que já existe em Ordem_Servico_Tecnicos ('rascunho' = horários salvos na tela da OS) */
   const existingStatusRef = useRef('')
+  // NOVA VERSÃO (José, 08/12/2026): relatório já enviado → a correção NÃO sobrescreve; vira uma versão que o
+  // Pós-Vendas aprova no Portal (até 3 por OS, contando o original). Regras em lib/versoesRelatorio.ts.
+  const [modoVersao, setModoVersao] = useState(false)
+  const [oQueMudou, setOQueMudou] = useState('')
+  const [versaoEnviada, setVersaoEnviada] = useState<number | null>(null)
 
   // Form state
   const [tecResp1, setTecResp1] = useState('')
@@ -449,6 +455,7 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
   const aplicarPaliativos = async (lista: PaliativoAnterior[], existing: Record<string, unknown> | null, osData: Record<string, unknown> | null) => {
     setPaliativosAnteriores(lista)
     existingStatusRef.current = String(existing?.Status || '')
+    setModoVersao(existing?.Status === 'enviado')
     if (existing?.Status === 'enviado') { setTipoRelatorio('finalizado'); return false } // reabrindo o finalizado já enviado
     const ultimo = lista[lista.length - 1]?.dados
     if (!ultimo) return false
@@ -887,7 +894,8 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
   // Horas: fim antes do início só conta como virada da meia-noite se o técnico confirmar (José, 23/10/2026)
   const minutosValidos = (d: DiaForm) => {
     const r = minutosDoDia(d.horaInicio, d.horaFim)
-    return r.virou && !d.virouNoite ? 0 : r.min
+    // menos a pausa do almoço (José, 08/12/2026)
+    return r.virou && !d.virouNoite ? 0 : minutosTrabalhados(d.horaInicio, d.horaFim, d)
   }
   const totalMin = () => dias.reduce((s, d) => s + minutosValidos(d), 0)
   const calcTotalHoras = () => horasTexto(totalMin())
@@ -939,6 +947,8 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
   const pendencias = (): { msg: string; alvo: string }[] => {
     const p: { msg: string; alvo: string }[] = []
     const tem = (f: string) => !!f && !f.startsWith('blob:')
+    if (modoVersao && !oQueMudou.trim()) p.push({ msg: 'Escreva o que você corrigiu nesta versão.', alvo: 'passo-versao' })
+    if (modoVersao && paliativo) p.push({ msg: 'A versão nova é do relatório finalizado: escolha Finalizado.', alvo: 'passo-tipo' })
     if (!tipoRelatorio) p.push({ msg: 'Escolha se o serviço foi paliativo ou finalizado.', alvo: 'passo-tipo' })
     if (!naOficina) {
       if (!fazenda.trim()) p.push({ msg: 'Preencha o nome da fazenda.', alvo: 'campo-fazenda' })
@@ -951,6 +961,9 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
       else if (minutosDoDia(d.horaInicio, d.horaFim).virou && !d.virouNoite) {
         p.push({ msg: `Dia ${i + 1}: a hora fim está antes do início. Corrija ou confirme que passou da meia-noite.`, alvo })
       }
+      const pausa = pausaDoDia(d.horaInicio, d.horaFim, d)
+      if (!pausa.respondida) p.push({ msg: `Dia ${i + 1}: preencha a pausa do almoço (saída e volta) ou marque "Não parei neste dia".`, alvo })
+      else if (pausa.erro) p.push({ msg: `Dia ${i + 1}: ${pausa.erro}`, alvo })
       if (!d.kmTotal.trim()) p.push({ msg: `Preencha o total de km do dia ${i + 1}.`, alvo })
     })
     for (const alm of almocosOS) {
@@ -1258,6 +1271,49 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
       pdf_criado: false,
     }
 
+    // Relatório já enviado: vai como VERSÃO NOVA para aprovação (não mexe no relatório da OS nem na fase).
+    if (modoVersao && !simulacao) {
+      if (!navigator.onLine) { setSaving(false); alert('Para mandar uma versão nova precisa de internet. Conecte e toque em Enviar de novo: o que você preencheu continua na tela.'); return }
+      let r: { ok?: boolean; id?: number; versao?: number; erro?: string } = {}
+      try {
+        const resp = await fetch('/api/relatorio/versao', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload, oQueMudou: oQueMudou.trim() }),
+        })
+        r = await resp.json().catch(() => ({ erro: `servidor ${resp.status}` }))
+      } catch (e) { r = { erro: (e as Error)?.message || 'sem conexão' } }
+      if (!r.ok || !r.id) { setSaving(false); alert('A versão não foi enviada: ' + (r.erro || 'erro desconhecido')); return }
+      // PDF da versão: gerado aqui como o do relatório normal; se falhar, a versão vale do mesmo jeito (o Portal mostra sem PDF)
+      try {
+        const cidade = await cidadeDoCliente(os?.Cnpj_Cliente)
+        const pdfBlob = await gerarPdfRelatorio({
+          ...dadosPdf({
+            fotoHorimetro: fotoHorimetroFinal, fotoChassis: fotoChassisFinal,
+            fotoFrente: fotoFrenteFinal, fotoDireita: fotoDireitaFinal, fotoEsquerda: fotoEsquerdaFinal,
+            fotoTraseira: fotoTraseiraFinal, fotoVolante: fotoVolanteFinal,
+            fotoFalha1: fotoFalha1Final, fotoFalha2: fotoFalha2Final, fotoFalha3: fotoFalha3Final, fotoFalha4: fotoFalha4Final,
+            fotoPecaNova1: fotoPecaNova1Final, fotoPecaNova2: fotoPecaNova2Final,
+            fotoPecaInstalada1: fotoPecaInstalada1Final, fotoPecaInstalada2: fotoPecaInstalada2Final,
+            fotosExtras: fotosExtrasFinal,
+          }, cidade),
+          apenasBlob: true,
+        })
+        if (pdfBlob) {
+          const pdfPath = `relatorios-os/${id}/Relatorio_${id}_v${r.versao}_${Date.now()}.pdf`
+          const { error: upErr } = await supabase.storage.from('requisicoes').upload(pdfPath, new File([pdfBlob], `Relatorio_${id}_v${r.versao}.pdf`, { type: 'application/pdf' }))
+          if (!upErr) {
+            const pdfUrl = supabase.storage.from('requisicoes').getPublicUrl(pdfPath).data.publicUrl
+            await fetch('/api/relatorio/versao', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, pdfUrl }) })
+          }
+        }
+      } catch (e) { console.warn('[versao] PDF não gerado:', e) }
+      setSaving(false)
+      setVersaoEnviada(r.versao || null)
+      setSucesso(true)
+      clearBackup(true)
+      return
+    }
+
     if (paliativo) {
       await enviarPaliativo(payload, {
         fotoHorimetro: fotoHorimetroFinal, fotoChassis: fotoChassisFinal,
@@ -1504,8 +1560,13 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
           }}>
             {naFila && !simulacao ? <AlertTriangle size={34} color="#fff" /> : <CheckCircle size={34} color="#fff" />}
           </div>
+          {versaoEnviada ? (<>
+            <h2 style={{ fontSize: 22, fontWeight: 500, color: colors.text, margin: '0 0 6px' }}>Versão v{versaoEnviada} enviada</h2>
+            <p style={{ fontSize: 15, color: colors.textMuted, margin: '0 0 22px' }}>Ela foi para a aprovação do Pós-Vendas. Até ser aprovada, vale a versão anterior. Você acompanha na tela da OS.</p>
+          </>) : (<>
           <h2 style={{ fontSize: 22, fontWeight: 500, color: colors.text, margin: '0 0 6px' }}>{paliativo ? (naFila ? 'Paliativo AINDA NÃO chegou ao portal' : 'Paliativo enviado') : simulacao ? 'Simulação concluída' : naFila ? 'AINDA NÃO chegou ao portal' : 'OS enviada!'}</h2>
           <p style={{ fontSize: 15, color: colors.textMuted, margin: '0 0 22px' }}>{paliativo ? `A OS ficou em "Serviços em aberto". Quando voltar para terminar, preencha de novo e escolha Finalizado.${simulacao ? ' (Simulação: ficou só neste navegador.)' : ''}` : simulacao ? 'Era só um teste: nada foi salvo nem enviado.' : naFila ? 'O relatório ficou guardado no celular. Ele vai sozinho quando o celular pegar sinal, mas confira: toque em "Tentar enviar agora" quando tiver internet. Não desinstale o app nem saia da conta até ir.' : 'O relatório chegou ao portal.'}</p>
+          </>)}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
             {naFila && !simulacao && (
               <button onClick={tentarDeNovo} disabled={tentandoDeNovo} style={{
@@ -1576,7 +1637,7 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
     { k: 'tipo', t: 'Tipo', ok: !!tipoRelatorio, alvo: 'passo-tipo' },
     { k: 'tec', t: 'Técnico', ok: !!tecResp1 && (!temTec2 || !!tecResp2), alvo: 'passo-tec' },
     { k: 'local', t: 'Local', ok: naOficina || !!(fazenda.trim() && cidadeLocal.trim()), alvo: 'passo-local' },
-    { k: 'dias', t: 'Datas e horas', ok: dias.every(d => d.data && d.horaInicio && d.horaFim && d.kmTotal.trim() && (!minutosDoDia(d.horaInicio, d.horaFim).virou || d.virouNoite)) && almocosOS.every(a => { const f = fotosAlmoco[a.data]; return !!f && !f.startsWith('blob:') }), alvo: 'secao-dias' },
+    { k: 'dias', t: 'Datas e horas', ok: dias.every(d => d.data && d.horaInicio && d.horaFim && d.kmTotal.trim() && (!minutosDoDia(d.horaInicio, d.horaFim).virou || d.virouNoite) && pausaDoDia(d.horaInicio, d.horaFim, d).respondida && !pausaDoDia(d.horaInicio, d.horaFim, d).erro) && almocosOS.every(a => { const f = fotosAlmoco[a.data]; return !!f && !f.startsWith('blob:') }), alvo: 'secao-dias' },
     { k: 'veic', t: 'Veículo', ok: !!numPlaca, alvo: 'passo-veic' },
     { k: 'diag', t: 'Serviço', ok: !!tipoServico && (ehGarantiaTipo || ehGarantia === 'nao') && !!diagnostico.trim() && !!servicoRealizado.trim(), alvo: 'passo-diag' },
     { k: 'fotos', t: 'Fotos', ok: ehGarantiaTipo || fotosOk, alvo: 'secao-fotos' },
@@ -1811,6 +1872,21 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
         </div>
       )}
 
+      {/* NOVA VERSÃO (José, 08/12/2026): o relatório já foi enviado — a correção vai para aprovação */}
+      {modoVersao && !simulacao && (
+        <div id="passo-versao" style={{ ...sectionStyle, border: `1px solid ${colors.warningBorder}`, background: colors.warningBg }}>
+          <div style={{ fontSize: 17, fontWeight: 500, color: '#9A3412', marginBottom: 4 }}>Você está mandando uma versão nova</div>
+          <div style={{ fontSize: 14, color: '#9A3412', lineHeight: 1.45, marginBottom: 10 }}>
+            O relatório desta OS já foi enviado. Corrija o que precisar abaixo e envie: a versão nova vai para o Pós-Vendas aprovar.
+            Até lá, vale a versão anterior. Cada OS pode ter até 3 versões.
+          </div>
+          <label style={labelStyle}>O que você corrigiu? {obrig}</label>
+          <textarea className="osp-campo" value={oQueMudou} onChange={(e) => setOQueMudou(e.target.value)} rows={3} maxLength={1000}
+            placeholder="Ex.: estava errado o horímetro e faltou a peça do filtro"
+            style={{ ...inputStyle, minHeight: 84, resize: 'vertical', fontFamily: 'inherit' }} />
+        </div>
+      )}
+
       {/* 0. PALIATIVO × FINALIZADO (José, 05/11/2026) */}
       <div id="passo-tipo" style={sectionStyle} data-secao-recolhida={okPasso('tipo') && recolhidas.has('tipo') ? '1' : undefined}>
         {sectionTitle('tipo', 'Como ficou o serviço?', 'Escolha antes de preencher')}
@@ -1991,6 +2067,9 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
                     </label>
                   </div>
                 )}
+                <PausaDoDia inicio={dia.horaInicio} fim={dia.horaFim} valor={dia} obrigatorio className="osp-campo"
+                  inputStyle={inputStyle} labelStyle={labelStyle}
+                  onChange={(pz) => setDias(prev => prev.map((d, k) => (k === i ? { ...d, pausaInicio: pz.pausaInicio, pausaFim: pz.pausaFim, semPausa: pz.semPausa } : d)))} />
                 <div>
                   <label style={labelStyle}>Total KM {obrig}</label>
                   <input type="text" inputMode="decimal" value={dia.kmTotal} onChange={(e) => updateDia(i, 'kmTotal', e.target.value)} className="osp-campo" style={inputStyle} placeholder="0" />
@@ -2673,7 +2752,7 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
             ['Cliente', os?.Os_Cliente || ''],
             ['Técnico', resumoSecao('tec')],
             ['Onde', resumoSecao('local')],
-            ['Dias', dias.filter((d) => d.data).map((d) => `${d.data.split('-').reverse().slice(0, 2).join('/')} ${d.horaInicio || '?'}–${d.horaFim || '?'} · ${d.kmTotal || 0} km`).join('\n')],
+            ['Dias', dias.filter((d) => d.data).map((d) => `${d.data.split('-').reverse().slice(0, 2).join('/')} ${d.horaInicio || '?'}–${d.horaFim || '?'}${pausaTexto(d) ? ` · almoço ${pausaTexto(d)}` : ''} · ${d.kmTotal || 0} km`).join('\n')],
             ['Carro', resumoSecao('veic')],
             ['Equipamento', [marca, modelo].filter(Boolean).join(' ') + (chassis ? ` · chassi ${chassis}` : '') + (horimetro ? ` · ${horimetro} h` : '')],
             ['Serviço', tipoServico + (tipoRev ? ` · ${tipoRev}` : '')],
@@ -2712,7 +2791,7 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
               }}
             >
               <Send size={19} style={{ flexShrink: 0 }} />
-              {saving ? 'Enviando...' : motivo || (paliativo ? 'Enviar relatório paliativo' : 'Enviar OS')}
+              {saving ? 'Enviando...' : motivo || (paliativo ? 'Enviar relatório paliativo' : modoVersao && !simulacao ? 'Enviar versão para aprovação' : 'Enviar OS')}
             </button>
           )
         })()}
