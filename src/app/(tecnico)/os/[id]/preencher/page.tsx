@@ -21,7 +21,7 @@ import { ArrowLeft, Plus, Minus, CheckCircle, Send, Truck, Camera, Package, Aler
 import Link from 'next/link'
 import { colors } from '@/lib/ui'
 import { gerarPdfRelatorio } from '@/lib/gerarPdfRelatorio'
-import { gerarEAnexarRelatorio } from '@/lib/gerarEAnexarRelatorio'
+import { gerarEAnexarRelatorio, gerarPdfDaVersao } from '@/lib/gerarEAnexarRelatorio'
 import { notificarPortalOS } from '@/lib/notificarPortal'
 import { criarGarantia, listarPecasOS } from '@/lib/garantias/client'
 import type { PecaOS } from '@/lib/garantias/types'
@@ -1284,30 +1284,10 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
         r = await resp.json().catch(() => ({ erro: `servidor ${resp.status}` }))
       } catch (e) { r = { erro: (e as Error)?.message || 'sem conexão' } }
       if (!r.ok || !r.id) { setSaving(false); alert('A versão não foi enviada: ' + (r.erro || 'erro desconhecido')); return }
-      // PDF da versão: gerado aqui como o do relatório normal; se falhar, a versão vale do mesmo jeito (o Portal mostra sem PDF)
-      try {
-        const cidade = await cidadeDoCliente(os?.Cnpj_Cliente)
-        const pdfBlob = await gerarPdfRelatorio({
-          ...dadosPdf({
-            fotoHorimetro: fotoHorimetroFinal, fotoChassis: fotoChassisFinal,
-            fotoFrente: fotoFrenteFinal, fotoDireita: fotoDireitaFinal, fotoEsquerda: fotoEsquerdaFinal,
-            fotoTraseira: fotoTraseiraFinal, fotoVolante: fotoVolanteFinal,
-            fotoFalha1: fotoFalha1Final, fotoFalha2: fotoFalha2Final, fotoFalha3: fotoFalha3Final, fotoFalha4: fotoFalha4Final,
-            fotoPecaNova1: fotoPecaNova1Final, fotoPecaNova2: fotoPecaNova2Final,
-            fotoPecaInstalada1: fotoPecaInstalada1Final, fotoPecaInstalada2: fotoPecaInstalada2Final,
-            fotosExtras: fotosExtrasFinal,
-          }, cidade),
-          apenasBlob: true,
-        })
-        if (pdfBlob) {
-          const pdfPath = `relatorios-os/${id}/Relatorio_${id}_v${r.versao}_${Date.now()}.pdf`
-          const { error: upErr } = await supabase.storage.from('requisicoes').upload(pdfPath, new File([pdfBlob], `Relatorio_${id}_v${r.versao}.pdf`, { type: 'application/pdf' }))
-          if (!upErr) {
-            const pdfUrl = supabase.storage.from('requisicoes').getPublicUrl(pdfPath).data.publicUrl
-            await fetch('/api/relatorio/versao', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id, pdfUrl }) })
-          }
-        }
-      } catch (e) { console.warn('[versao] PDF não gerado:', e) }
+      // PDF da versão: feito com os dados que o servidor gravou (fotos já no storage), com 3 tentativas.
+      // Antes o erro era engolido e a versão ficava sem PDF sem ninguém saber (OS-0965, 08/12/2026).
+      const pdf = await gerarPdfDaVersao(r.id)
+      if (!pdf.ok) alert(`A versão v${r.versao} foi enviada, mas o PDF não subiu (${pdf.erro}). Abra a OS e toque em "Gerar PDF" na versão.`)
       setSaving(false)
       setVersaoEnviada(r.versao || null)
       setSucesso(true)

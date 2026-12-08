@@ -69,15 +69,9 @@ export function fotosExtrasDoRegistro(r: Record<string, unknown>): string[] {
   return ['FotoExtra1', 'FotoExtra2', 'FotoExtra3', 'FotoExtra4', 'FotoExtra5'].map((k) => String(r[k] || '')).filter(Boolean)
 }
 
-/**
- * opts.forcar: gera mesmo com pdf_criado = true (reedição: o pdf_criado antigo não pode descartar o PDF novo).
- */
-export async function gerarEAnexarRelatorio(osId: string, opts: { forcar?: boolean; mexerPedidos?: boolean } = {}): Promise<boolean> {
-  const { data: registro } = await buscarRelatorioDaOS(osId)
-  if (!registro) return false
-  if (registro.pdf_criado && !opts.forcar) return true // já anexado
-  if (registro.Status && registro.Status !== 'enviado') return false // rascunho não vira PDF
-
+/** monta o PDF a partir de um registro com as colunas de Ordem_Servico_Tecnicos: o relatório da OS ou
+ *  os `dados` de uma versão (os_relatorio_versoes). Devolve também o ID_PPV da OS. */
+export async function pdfDoRegistro(osId: string, registro: Record<string, unknown>): Promise<{ blob: Blob | null; idPPV: string }> {
   const { data: osInfo } = await supabase
     .from('Ordem_Servico')
     .select('*')
@@ -150,7 +144,19 @@ export async function gerarEAnexarRelatorio(osId: string, opts: { forcar?: boole
     apenasBlob: true,
     downloadFoto,
   })
+  return { blob: (pdfBlob as Blob | null) || null, idPPV: String(osInfo?.ID_PPV || '') }
+}
 
+/**
+ * opts.forcar: gera mesmo com pdf_criado = true (reedição: o pdf_criado antigo não pode descartar o PDF novo).
+ */
+export async function gerarEAnexarRelatorio(osId: string, opts: { forcar?: boolean; mexerPedidos?: boolean } = {}): Promise<boolean> {
+  const { data: registro } = await buscarRelatorioDaOS(osId)
+  if (!registro) return false
+  if (registro.pdf_criado && !opts.forcar) return true // já anexado
+  if (registro.Status && registro.Status !== 'enviado') return false // rascunho não vira PDF
+
+  const { blob: pdfBlob, idPPV } = await pdfDoRegistro(osId, registro)
   if (!pdfBlob) return false
 
   const pdfPath = `relatorios-os/${osId}/Relatorio_${osId}_${Date.now()}.pdf`
@@ -173,7 +179,7 @@ export async function gerarEAnexarRelatorio(osId: string, opts: { forcar?: boole
 
   // Atualiza pedidos vinculados ao PPV (mesmo comportamento do envio online)
   // PDF refeito de OS antiga (já faturada) não pode voltar o pedido de fase (José, 23/10/2026)
-  const ppvStr = opts.mexerPedidos === false ? '' : osInfo?.ID_PPV
+  const ppvStr = opts.mexerPedidos === false ? '' : idPPV
   if (ppvStr) {
     const ppvIds = String(ppvStr).split(',').map((s: string) => s.trim()).filter(Boolean)
     if (ppvIds.length > 0) {
@@ -183,4 +189,40 @@ export async function gerarEAnexarRelatorio(osId: string, opts: { forcar?: boole
   }
 
   return true
+}
+
+/**
+ * PDF de uma VERSÃO do relatório (José, 08/12/2026), feito com os `dados` gravados em os_relatorio_versoes.
+ * Na v2 da OS-0965 o envio do PDF não chegou ao servidor e o erro era engolido: a versão ficou sem PDF e o
+ * Pós-Vendas só tinha o PDF antigo. Agora: tenta até 3 vezes, confere o upload E o PATCH e devolve o erro.
+ * Usado no envio da versão (preencher) e no botão "Gerar PDF" da tela da OS.
+ */
+export async function gerarPdfDaVersao(versaoId: number): Promise<{ ok: true; pdfUrl: string } | { ok: false; erro: string }> {
+  const { data: v, error } = await supabase.from('os_relatorio_versoes')
+    .select('id, ordem_servico, versao, situacao, dados').eq('id', versaoId).maybeSingle()
+  if (error || !v) return { ok: false, erro: error?.message || 'versão não encontrada' }
+  if (v.situacao !== 'pendente') return { ok: false, erro: 'esta versão já foi decidida' }
+  const os = String(v.ordem_servico)
+  let ultimoErro = ''
+  for (let tentativa = 1; tentativa <= 3; tentativa++) {
+    try {
+      const { blob } = await pdfDoRegistro(os, (v.dados || {}) as Record<string, unknown>)
+      if (!blob) { ultimoErro = 'o PDF não foi montado'; continue }
+      const caminho = `relatorios-os/${os}/Relatorio_${os}_v${v.versao}_${Date.now()}.pdf`
+      const { error: upErr } = await supabase.storage.from('requisicoes')
+        .upload(caminho, new File([blob], `Relatorio_${os}_v${v.versao}.pdf`, { type: 'application/pdf' }))
+      if (upErr) { ultimoErro = `envio do arquivo: ${upErr.message}`; continue }
+      const pdfUrl = supabase.storage.from('requisicoes').getPublicUrl(caminho).data.publicUrl
+      const resp = await fetch('/api/relatorio/versao', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: v.id, pdfUrl }),
+      })
+      const r = await resp.json().catch(() => ({})) as { ok?: boolean; erro?: string }
+      if (resp.ok && r.ok) return { ok: true, pdfUrl }
+      ultimoErro = r.erro || `servidor ${resp.status}`
+      if (resp.status === 409) break // versão decidida ou de outro técnico: tentar de novo não adianta
+    } catch (e) {
+      ultimoErro = (e as Error)?.message || 'sem conexão'
+    }
+  }
+  return { ok: false, erro: ultimoErro || 'erro desconhecido' }
 }

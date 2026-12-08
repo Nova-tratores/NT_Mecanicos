@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase'
 import { offlineGet, offlineSet } from '@/lib/offlineCache'
 import { colors } from '@/lib/ui'
 import { LIMITE_VERSOES, podeMandarNovaVersao, versaoPrincipal, type VersaoRelatorio } from '@/lib/versoesRelatorio'
+import { gerarPdfDaVersao } from '@/lib/gerarEAnexarRelatorio'
 
 const dataBR = (iso: string | null) => {
   if (!iso) return ''
@@ -22,6 +23,17 @@ export default function VersoesRelatorio({ osId, statusOS, pdfAtual, exemplo }: 
   exemplo?: VersaoRelatorio[]
 }) {
   const [versoes, setVersoes] = useState<VersaoRelatorio[] | null>(exemplo ?? null)
+  const [gerando, setGerando] = useState<number | null>(null)
+
+  // versão pendente que ficou sem PDF (o envio do arquivo falhou): gera de novo com os dados gravados
+  const gerarPdf = async (v: Partial<VersaoRelatorio>) => {
+    if (!v.id || gerando) return
+    setGerando(v.id)
+    const r = await gerarPdfDaVersao(v.id)
+    setGerando(null)
+    if (!r.ok) { alert('O PDF não foi gerado: ' + r.erro); return }
+    setVersoes((l) => (l || []).map((x) => (x.id === v.id ? { ...x, pdf_url: r.pdfUrl } : x)))
+  }
 
   useEffect(() => {
     if (exemplo) return
@@ -74,6 +86,14 @@ export default function VersoesRelatorio({ osId, statusOS, pdfAtual, exemplo }: 
                 <a href={v.pdf_url} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 6, fontSize: 13.5, color: colors.primary, textDecoration: 'none' }}>
                   <FileText size={14} /> Abrir PDF
                 </a>
+              )}
+              {!v.pdf_url && v.situacao === 'pendente' && v.id && !exemplo && (
+                <button type="button" onClick={() => gerarPdf(v)} disabled={gerando !== null} style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 6, padding: '6px 10px', borderRadius: 8,
+                  fontSize: 13.5, color: colors.primary, background: 'transparent', border: `1px solid ${colors.border}`, cursor: 'pointer',
+                }}>
+                  <FileText size={14} /> {gerando === v.id ? 'Gerando PDF...' : 'PDF não subiu · Gerar PDF'}
+                </button>
               )}
             </div>
           )
