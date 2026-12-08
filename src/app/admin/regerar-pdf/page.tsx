@@ -43,7 +43,10 @@ export default function RegerarPdf() {
     setStatus('loading')
     setMsg('Gerando PDF... Isso pode demorar até 30s (fotos).')
     try {
-      const ok = await gerarEAnexarRelatorio(osId.trim())
+      // refazer o PDF é só refazer o documento (José, 08/12/2026): sem `forcar` a tela dizia "sucesso" e não fazia
+      // nada quando a OS já tinha PDF; e sem `mexerPedidos: false` o PPV voltava para "Aguardando Para Faturar"
+      // mesmo já estando adiante (ex.: "Relatório Concluído").
+      const ok = await gerarEAnexarRelatorio(osId.trim(), { forcar: true, mexerPedidos: false })
       if (ok) {
         setStatus('success')
         setMsg('PDF gerado e anexado com sucesso!')
