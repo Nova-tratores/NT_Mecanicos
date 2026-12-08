@@ -31,7 +31,17 @@ interface WriteOptions {
   match?: Record<string, unknown>
 }
 
-type Resultado = { error: { message: string } | null; idOs?: number }
+/** travado = o relatório já foi enviado e os horários NÃO foram trocados (corrigir só por versão nova) */
+type Resultado = { error: { message: string } | null; idOs?: number; travado?: boolean }
+
+/* Horários do relatório (José, 08/12/2026): depois de ENVIADO, só mudam por "Mandar versão" com aprovação do
+   Pós-Vendas. Uma gravação de rascunho que chegue depois (tela velha, fila offline) não pode trocá-los. */
+export const CAMPOS_HORARIO = new Set([
+  'DiasExecucao', 'TotalHora', 'TotalKm', 'JustificativaAtraso', 'DataInicio', 'DataFinal',
+  'InicioHora', 'FinalHora', 'InicioKm', 'FinalKm',
+  'AdicionarData2', 'DataInicio2', 'InicioHora2', 'FinalHora2', 'InicioKm2', 'FinalKm2',
+  'AdicionarData3', 'DataInicio3', 'InicioHora3', 'FinaHora3', 'InicioKm3', 'FinalKm3',
+])
 
 function withTimeout<T>(p: PromiseLike<T>, ms = WRITE_TIMEOUT): Promise<T> {
   return Promise.race([
@@ -124,13 +134,17 @@ export async function gravarRelatorioTecnico(
 
   if (alvo?.IdOs) {
     const upd = { ...data }
-    if (alvo.Status === 'enviado' && data.Status === 'rascunho') {
-      delete upd.Status; delete upd.pdf_criado; delete upd.Data
+    let travado = false
+    if (alvo.Status === 'enviado' && data.Status !== 'enviado') {
+      // já enviado: rascunho não rebaixa o status nem troca os horários (fotos atrasadas da fila continuam subindo)
+      delete upd.Status; delete upd.pdf_criado; delete upd.Data; delete upd.TecResp1
+      for (const k of Object.keys(upd)) if (CAMPOS_HORARIO.has(k)) { delete upd[k]; travado = true }
+      if (!Object.keys(upd).some((k) => k !== 'Ordem_Servico')) return { error: null, idOs: Number(alvo.IdOs), travado }
     }
     const r = await withTimeout(supabase.from(T).update(upd).eq('IdOs', alvo.IdOs as number).select('IdOs'), ms)
     if (r.error) return { error: { message: r.error.message } }
     if (!r.data || r.data.length === 0) return { error: { message: SEM_LINHA } }
-    return { error: null, idOs: Number(alvo.IdOs) }
+    return { error: null, idOs: Number(alvo.IdOs), travado }
   }
 
   const r = await withTimeout(supabase.from(T).insert(data).select('IdOs'), ms)
@@ -180,7 +194,7 @@ export async function executarEscrita(
   return { error: { message: `escrita inválida (${action} sem filtro)` } }
 }
 
-export async function offlineWrite(opts: WriteOptions): Promise<{ ok: boolean; queued: boolean; error?: string; idOs?: number }> {
+export async function offlineWrite(opts: WriteOptions): Promise<{ ok: boolean; queued: boolean; error?: string; idOs?: number; travado?: boolean }> {
   const queueItem = { table: opts.table, action: opts.action, data: opts.data, match: opts.match }
 
   // Se offline, vai direto pra fila (queueSync agora aguarda a transação)
@@ -215,7 +229,7 @@ export async function offlineWrite(opts: WriteOptions): Promise<{ ok: boolean; q
       }
       return { ok: false, queued: false, error: result.error.message }
     }
-    return { ok: true, queued: false, idOs: result.idOs }
+    return { ok: true, queued: false, idOs: result.idOs, travado: result.travado }
   } catch {
     // Erro de rede / timeout: pode ter gravado mesmo assim — confere antes de enfileirar
     const r = await enfileirarSemDuplicar(queueItem, inicio)

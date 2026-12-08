@@ -9,8 +9,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { useFormBackup } from '@/hooks/useFormBackup'
 import type { OrdemServico } from '@/lib/types'
 import { getCachedOS, getCachedOSTec, getCachedCliente } from '@/lib/prefetch'
-import { offlineSet, addPendingPdf } from '@/lib/offlineCache'
-import { sincronizarTudo } from '@/lib/syncManager'
+import { offlineSet } from '@/lib/offlineCache'
 import { diasDoRegistro, buscarRelatorioDaOS, minutosDoDia, horasTexto, atualizarCacheRelatorio, minutosTrabalhados, pausaDoDia, camposPausa, type PausaDia } from '@/lib/diasRelatorio'
 import PausaDoDia from '@/components/relatorio/PausaDoDia'
 import {
@@ -299,6 +298,11 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
 
   const salvarHorarios = async () => {
     if (!user) return
+    // relatório já enviado: horário só muda por versão nova, com aprovação do Pós-Vendas (José, 08/12/2026)
+    if (statusPreench === 'enviado') {
+      alert('Este relatório já foi enviado. Para corrigir os horários, use "Mandar versão" mais abaixo.')
+      return
+    }
 
     // Validar que pelo menos o primeiro dia tem chegada e saída
     if (!dias[0].horaChegada || !dias[0].horaSaida) {
@@ -366,14 +370,7 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
       Data: hoje(),
       JustificativaAtraso: precisaJustificar ? justificativa.trim() : null,
     }
-    // relatório já enviado nunca volta a rascunho (antes "Salvar horários" regravava 'rascunho' por cima)
-    if (statusPreench !== 'enviado') { payload.Status = 'rascunho'; payload.pdf_criado = false }
-    else {
-      // já enviado: não troca a data do envio nem o técnico responsável; o PDF é refeito com as horas novas
-      // (José, 23/10/2026)
-      delete payload.Data; delete payload.TecResp1
-      payload.pdf_criado = false
-    }
+    payload.Status = 'rascunho'; payload.pdf_criado = false
 
     // Um relatório por OS: o offlineWrite grava por Ordem_Servico (update se existe, senão insert) e CONFERE o
     // erro — antes, online, o insert não olhava o erro e a tela mostrava "Salvo" e apagava o rascunho.
@@ -384,19 +381,20 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
       match: existingId ? { IdOs: existingId } : undefined,
     })
     if (!res.ok) { setSalvando(false); alert('Erro ao salvar: ' + (res.error || 'Erro desconhecido')); return }
+    // o relatório tinha sido enviado (por outro aparelho / tela desatualizada): o banco não trocou os horários
+    if (res.travado) {
+      setSalvando(false)
+      alert('Este relatório já foi enviado, então os horários não foram trocados. Para corrigir, use "Mandar versão".')
+      window.location.reload()
+      return
+    }
     if (res.idOs) setExistingId(res.idOs)
     setJaPreenchida(true)
-    if (statusPreench !== 'enviado') setStatusPreench('rascunho')
+    setStatusPreench('rascunho')
 
     // Atualiza o cache de leitura para a tela de preencher enxergar os horários
     // salvos (importante offline, quando o registro ainda está só na fila).
     await atualizarCacheRelatorio(id, { ...payload, ...(res.idOs ? { IdOs: res.idOs } : {}) }, { nome: user.nome_pos || user.tecnico_nome })
-
-    // relatório enviado com horas novas: PDF pendente, refeito depois que a fila subir
-    if (statusPreench === 'enviado') {
-      await addPendingPdf(id)
-      if (navigator.onLine) void sincronizarTudo()
-    }
 
     setHorariosRegistrados(true)
     setSalvando(false)
