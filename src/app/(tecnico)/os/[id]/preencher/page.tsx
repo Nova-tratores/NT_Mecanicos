@@ -13,6 +13,7 @@ import { offlineSet, offlineGet, addPendingPdf, removePendingPdf, queueSync, get
 import { sincronizarTudo } from '@/lib/syncManager'
 import { diasDoRegistro, buscarRelatorioDaOS, minutosDoDia, horasTexto, horasDecimais, atualizarCacheRelatorio, minutosTrabalhados, pausaDoDia, pausaTexto, type PausaDia } from '@/lib/diasRelatorio'
 import PausaDoDia from '@/components/relatorio/PausaDoDia'
+import CampoHora from '@/components/relatorio/CampoHora'
 import { downloadFotoRelatorio, cidadeDoCliente } from '@/lib/gerarEAnexarRelatorio'
 import FotoUpload from '@/components/FotoUpload'
 import SignaturePad from '@/components/SignaturePad'
@@ -2046,11 +2047,11 @@ export default function PreencherOS({ params }: { params: Promise<{ id: string }
                 <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8 }}>
                   <div style={{ minWidth: 0 }}>
                     <label style={labelStyle}>Hora início</label>
-                    <input type="time" value={dia.horaInicio} onChange={(e) => updateDia(i, 'horaInicio', e.target.value)} className="osp-campo" style={inputStyle} />
+                    <CampoHora value={dia.horaInicio} onChange={(v) => updateDia(i, 'horaInicio', v)} className="osp-campo" rotulo="Hora início" style={inputStyle} />
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <label style={labelStyle}>Hora fim</label>
-                    <input type="time" value={dia.horaFim} onChange={(e) => updateDia(i, 'horaFim', e.target.value)} className="osp-campo" style={inputStyle} />
+                    <CampoHora value={dia.horaFim} onChange={(v) => updateDia(i, 'horaFim', v)} className="osp-campo" rotulo="Hora fim" style={inputStyle} />
                   </div>
                 </div>
                 {/* fim antes do início: avisa e só conta como virada da meia-noite se o técnico confirmar */}

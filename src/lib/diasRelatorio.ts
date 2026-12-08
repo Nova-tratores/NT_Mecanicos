@@ -82,20 +82,32 @@ export function minutosDoDia(inicio?: string, fim?: string): { min: number; viro
 
 /**
  * Pausa do dia (almoço). `respondida` = escolheu "não parei" ou preencheu saída E volta.
- * A pausa tem que ficar DENTRO do dia: depois do início, volta depois da saída, e antes do fim
- * (conta a partir do início, então funciona também no dia que passa da meia-noite).
+ * O almoço pode ser em qualquer hora (José, 08/12/2026: às vezes almoça depois do serviço). Só desconta
+ * a parte que caiu DENTRO do serviço; `fora` = parte (ou todo) ficou fora e não descontou.
+ * Conta a partir do início, então funciona também no dia que passa da meia-noite.
+ * A mesma conta está no Portal (src/lib/pos/horas-tecnico.ts): mudar os dois juntos.
  */
-export function pausaDoDia(inicio: string | undefined, fim: string | undefined, p: PausaDia): { min: number; respondida: boolean; erro: string | null } {
-  if (p.semPausa) return { min: 0, respondida: true, erro: null }
-  if (!p.pausaInicio || !p.pausaFim) return { min: 0, respondida: false, erro: p.pausaInicio || p.pausaFim ? 'Preencha a saída e a volta do almoço.' : null }
-  if (!inicio || !fim) return { min: 0, respondida: true, erro: null } // sem o horário do dia ainda: valida depois
-  const total = minutosDoDia(inicio, fim).min
-  const saiu = minutosDoDia(inicio, p.pausaInicio).min
-  const voltou = minutosDoDia(inicio, p.pausaFim).min
-  if (!(saiu > 0 && voltou > saiu && voltou < total)) {
-    return { min: 0, respondida: true, erro: `O almoço (${p.pausaInicio}–${p.pausaFim}) tem que ficar entre o início (${inicio}) e o fim (${fim}), com a volta depois da saída.` }
+export function pausaDoDia(inicio: string | undefined, fim: string | undefined, p: PausaDia): { min: number; respondida: boolean; erro: string | null; fora: boolean } {
+  if (p.semPausa) return { min: 0, respondida: true, erro: null, fora: false }
+  if (!p.pausaInicio || !p.pausaFim) return { min: 0, respondida: false, erro: p.pausaInicio || p.pausaFim ? 'Preencha a saída e a volta do almoço.' : null, fora: false }
+  const dur = minutosDoDia(p.pausaInicio, p.pausaFim)
+  // volta "antes" da saída só vale no dia que passa da meia-noite (turno da noite: 23:30–00:30)
+  const diaVirou = !!inicio && !!fim && minutosDoDia(inicio, fim).virou
+  if (dur.min === 0 || (dur.virou && !diaVirou)) {
+    return { min: 0, respondida: true, erro: `A volta do almoço (${p.pausaFim}) tem que ser depois da saída (${p.pausaInicio}).`, fora: false }
   }
-  return { min: voltou - saiu, respondida: true, erro: null }
+  if (!inicio || !fim) return { min: 0, respondida: true, erro: null, fora: false } // sem o horário do dia ainda: conta depois
+  const min = minutosDeAlmocoNoServico(inicio, fim, p.pausaInicio, dur.min)
+  return { min, respondida: true, erro: null, fora: min < dur.min }
+}
+
+/** quanto do almoço (saída + duração) caiu dentro do serviço (início → fim). Testa também o almoço
+ *  "da véspera" na conta (ex.: almoçou 12:00–13:30 e começou 13:00 → desconta 30 min). */
+function minutosDeAlmocoNoServico(inicio: string, fim: string, saida: string, dur: number): number {
+  const total = minutosDoDia(inicio, fim).min
+  const s = minutosDoDia(inicio, saida).min // saída contada a partir do início (0 a 1439)
+  const dentro = (a: number) => Math.max(0, Math.min(a + dur, total) - Math.max(a, 0))
+  return Math.max(dentro(s), dentro(s - 24 * 60))
 }
 
 /** minutos TRABALHADOS no dia: do início ao fim, menos a pausa (pausa com erro não desconta) */

@@ -12,6 +12,7 @@ import { getCachedOS, getCachedOSTec, getCachedCliente } from '@/lib/prefetch'
 import { offlineSet } from '@/lib/offlineCache'
 import { diasDoRegistro, buscarRelatorioDaOS, minutosDoDia, horasTexto, atualizarCacheRelatorio, minutosTrabalhados, pausaDoDia, camposPausa, type PausaDia } from '@/lib/diasRelatorio'
 import PausaDoDia from '@/components/relatorio/PausaDoDia'
+import CampoHora from '@/components/relatorio/CampoHora'
 import {
   ArrowLeft, ClipboardEdit, MapPin, User, Wrench,
   Briefcase, Clock, Navigation, FileText, Hash, Plus, AlertTriangle, Save,
@@ -715,14 +716,14 @@ export default function OSDetalhe({ params }: { params: Promise<{ id: string }> 
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8 }}>
                     <div style={{ minWidth: 0 }}>
                       <label style={rotuloCampo}>Hora chegada</label>
-                      <input type="time" value={dia.horaChegada} className="osd-campo"
-                        onChange={(e) => updateDia(i, 'horaChegada', e.target.value)}
+                      <CampoHora value={dia.horaChegada} className="osd-campo" rotulo="Hora chegada"
+                        onChange={(v) => updateDia(i, 'horaChegada', v)}
                         style={inputStyle} />
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <label style={rotuloCampo}>Hora saída</label>
-                      <input type="time" value={dia.horaSaida} className="osd-campo"
-                        onChange={(e) => updateDia(i, 'horaSaida', e.target.value)}
+                      <CampoHora value={dia.horaSaida} className="osd-campo" rotulo="Hora saída"
+                        onChange={(v) => updateDia(i, 'horaSaida', v)}
                         style={inputStyle} />
                     </div>
                   </div>

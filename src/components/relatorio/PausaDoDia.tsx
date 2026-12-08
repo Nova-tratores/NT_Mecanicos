@@ -5,6 +5,7 @@
 import { Coffee } from 'lucide-react'
 import { colors } from '@/lib/ui'
 import { pausaDoDia, horasTexto, minutosTrabalhados, type PausaDia } from '@/lib/diasRelatorio'
+import CampoHora from './CampoHora'
 
 export default function PausaDoDia({ inicio, fim, valor, onChange, inputStyle, labelStyle, className, obrigatorio }: {
   inicio: string
@@ -33,13 +34,13 @@ export default function PausaDoDia({ inicio, fim, valor, onChange, inputStyle, l
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8 }}>
           <div style={{ minWidth: 0 }}>
             <label style={labelStyle}>Saiu para almoçar</label>
-            <input type="time" value={valor.pausaInicio || ''} className={className} style={inputStyle}
-              onChange={(e) => onChange({ ...valor, pausaInicio: e.target.value, semPausa: false })} />
+            <CampoHora value={valor.pausaInicio || ''} className={className} style={inputStyle} rotulo="Saiu para almoçar"
+              onChange={(v) => onChange({ ...valor, pausaInicio: v, semPausa: false })} />
           </div>
           <div style={{ minWidth: 0 }}>
             <label style={labelStyle}>Voltou</label>
-            <input type="time" value={valor.pausaFim || ''} className={className} style={inputStyle}
-              onChange={(e) => onChange({ ...valor, pausaFim: e.target.value, semPausa: false })} />
+            <CampoHora value={valor.pausaFim || ''} className={className} style={inputStyle} rotulo="Voltou"
+              onChange={(v) => onChange({ ...valor, pausaFim: v, semPausa: false })} />
           </div>
         </div>
       )}
@@ -52,6 +53,11 @@ export default function PausaDoDia({ inicio, fim, valor, onChange, inputStyle, l
       {trabalhadas && (
         <div style={{ fontSize: 13.5, color: colors.textMuted, marginTop: 4 }}>
           Trabalhado no dia: <b style={{ fontWeight: 500, color: colors.text }}>{trabalhadas}</b>{r.min > 0 ? ` (descontou ${horasTexto(r.min)} de almoço)` : ''}
+        </div>
+      )}
+      {trabalhadas && r.fora && (
+        <div style={{ fontSize: 13.5, color: colors.textMuted, marginTop: 2 }}>
+          {r.min > 0 ? 'Parte do almoço foi fora do horário do serviço: essa parte não desconta.' : 'Almoço fora do horário do serviço: não desconta nada.'}
         </div>
       )}
     </div>
